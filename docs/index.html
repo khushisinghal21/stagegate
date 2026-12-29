@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StageGate: stage-gated escrow for home construction</title>
+<style>
+  :root { --ink:#1d2433; --mute:#5b6577; --line:#e3e6ec; --bg:#f7f8fa; --ok:#1f8a4c; --part:#b7791f; --hold:#c0392b; --accent:#2b5cab; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.5 -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color:var(--ink); background:var(--bg); }
+  main { max-width: 1040px; margin: 0 auto; padding: 32px 20px 60px; }
+  h1 { font-size: 26px; margin: 0 0 6px; letter-spacing: -0.01em; }
+  h2 { font-size: 18px; margin: 36px 0 12px; }
+  .sub { color: var(--mute); margin: 0 0 22px; max-width: 760px; }
+  .cards { display:grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:10px; padding:14px 16px; }
+  .card b { display:block; font-size: 24px; letter-spacing:-0.01em; }
+  .card span { color: var(--mute); font-size: 13px; }
+  .stages { display:grid; gap:8px; }
+  .stage { background:#fff; border:1px solid var(--line); border-left:5px solid var(--line); border-radius:8px; padding:10px 14px;
+           display:grid; grid-template-columns: 28px 1.4fr 110px 120px; gap:10px; align-items:start; }
+  .stage.release { border-left-color: var(--ok); } .stage.partial { border-left-color: var(--part); } .stage.hold { border-left-color: var(--hold); }
+  .seq { color: var(--mute); font-variant-numeric: tabular-nums; }
+  .why { color: var(--mute); font-size: 13px; margin-top: 2px; }
+  .chip { display:inline-block; font-size:12px; font-weight:600; padding:2px 8px; border-radius:999px; color:#fff; }
+  .chip.release { background: var(--ok); } .chip.partial { background: var(--part); } .chip.hold { background: var(--hold); }
+  .amt { text-align:right; font-variant-numeric: tabular-nums; }
+  table { width:100%; border-collapse: collapse; background:#fff; border:1px solid var(--line); border-radius:10px; overflow:hidden; }
+  th, td { padding: 7px 12px; border-bottom: 1px solid var(--line); text-align:left; font-size:14px; font-variant-numeric: tabular-nums; }
+  th { background:#fafbfc; font-weight:600; color: var(--mute); }
+  .bar { height: 10px; background: #dfe7f5; border-radius: 6px; position: relative; min-width: 160px; }
+  .bar i { position:absolute; left:0; top:0; bottom:0; background: var(--accent); border-radius: 6px; }
+  tr.flag td { background: #fff5f4; } tr.flag .bar i { background: var(--hold); }
+  ol.rules { background:#fff; border:1px solid var(--line); border-radius:10px; padding: 14px 18px 14px 36px; margin: 0; }
+  ol.rules li { margin: 4px 0; }
+  .note { color: var(--mute); font-size: 13px; margin-top: 10px; }
+  code { background:#eef1f6; padding: 1px 5px; border-radius: 4px; font-size: 13px; }
+  @media (max-width: 640px) { .stage { grid-template-columns: 22px 1fr; } .stage .amt, .stage .st { grid-column: 2; text-align:left; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>StageGate</h1>
+  <p class="sub">A small service that decides whether a construction stage's escrow payment can be released: every
+    critical and major check must pass with its own photo, stages are paid in order, open minor items are retained,
+    delays are deducted, and a release can never be paid twice. Built by Khushi Singhal as a proof of concept for
+    Brick &amp; Bolt's stage-wise escrow and QASCON-style checks. All data below is synthetic.</p>
+
+  <div class="cards" id="cards"></div>
+
+  <h2>One house, first pass</h2>
+  <p class="sub" id="house"></p>
+  <div class="stages" id="stages"></div>
+
+  <h2>The release rules</h2>
+  <ol class="rules">
+    <li>Stage <i>n</i> is paid only after stage <i>n−1</i> was released.</li>
+    <li>Every check must be inspected; a failing critical or major check holds the stage.</li>
+    <li>A critical or major pass needs a photo, and that photo must not have been used earlier in another stage or house (one photo for two checks in the same stage is fine).</li>
+    <li>Open minor items: 2% of the stage amount retained per item, capped at 10%, until closed.</li>
+    <li>Delay: after a 3-day grace, 0.1% of the stage amount per day late, capped at 5%.</li>
+    <li>Each release needs an <code>Idempotency-Key</code>; the stage row is locked, so retries and double clicks pay once. Payouts, retention and penalties go into a hash-chained ledger per house.</li>
+  </ol>
+
+  <h2>Contractor first-pass quality</h2>
+  <p class="sub">Share of critical and major checks that failed their first inspection, per contractor. Flagged when the rate is more than 3 standard errors above the pooled rate. Three contractors were generated with a higher failure rate.</p>
+  <table><thead><tr><th>Contractor</th><th>Checks</th><th>First-pass fail rate</th><th></th><th>z</th><th>Flag</th></tr></thead>
+    <tbody id="contractors"></tbody></table>
+  <p class="note">Source: <code>python -m sim.simulate</code> on PostgreSQL 16. The generator plants every problem, so the hold numbers test the rules and the transaction code, not real sites.</p>
+</main>
+<script src="data.js"></script>
+<script>
+  const r = window.SG, inr = n => "₹" + Number(n).toLocaleString("en-IN"), cr = n => "₹" + (n / 1e7).toFixed(2) + " crore";
+  const fp = r.first_pass, s = r.setup;
+  const cards = [
+    [s.stages.toLocaleString("en-IN") + " stages", `${s.houses} houses, ${s.checks.toLocaleString("en-IN")} checks, ${s.inspections.toLocaleString("en-IN")} inspections`],
+    [`${fp.held_own_problem} / ${s.stages_with_a_planted_problem}`, "stages with a planted problem held on the first pass"],
+    [String(fp.released_with_problem + fp.held_clean), "wrong decisions (paid with a problem, or held while clean)"],
+    [cr(r.money_inr.naive_at_risk), "a pay-when-marked-complete policy would have paid on problem stages"],
+    [`${r.concurrency.payouts} / ${r.concurrency.attempts}`, `payouts from ${r.concurrency.attempts} simultaneous release clicks on ${r.concurrency.stages} stages`],
+    [`${r.latency_ms.p95} ms`, `p95 release decision (p50 ${r.latency_ms.p50} ms), 60 checks per stage`],
+  ];
+  document.getElementById("cards").innerHTML = cards.map(([b, t]) => `<div class="card"><b>${b}</b><span>${t}</span></div>`).join("");
+  const h = r.sample;
+  document.getElementById("house").textContent = `${h.name}, ${h.city}, built by ${h.contractor}. Once stage 3 is held, nothing after it is paid until it is fixed and re-inspected.`;
+  const label = { release: "Released", partial: "Partly released", hold: "Held" };
+  document.getElementById("stages").innerHTML = h.stages.map(x => `
+    <div class="stage ${x.status}"><div class="seq">${x.seq}</div>
+      <div><b>${x.name}</b><div class="why">${x.reasons.length ? x.reasons.join(" · ") : "All checks passed with photos; on time."}</div></div>
+      <div class="st"><span class="chip ${x.status}">${label[x.status]}</span></div>
+      <div class="amt">${inr(x.amount_inr)}</div></div>`).join("");
+  const max = Math.max(...r.contractors.rows.map(c => c.first_fail_rate));
+  document.getElementById("contractors").innerHTML = r.contractors.rows.map(c => `
+    <tr class="${c.flagged ? "flag" : ""}"><td>${c.contractor}</td><td>${c.checks}</td><td>${(c.first_fail_rate * 100).toFixed(1)}%</td>
+      <td><div class="bar"><i style="width:${(c.first_fail_rate / max * 100).toFixed(0)}%"></i></div></td>
+      <td>${c.z}</td><td>${c.flagged ? "Flagged" : ""}</td></tr>`).join("");
+</script>
+</body>
+</html>
