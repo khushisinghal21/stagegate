@@ -11,9 +11,16 @@ written as code you can test.
 Screens (Next.js, TypeScript, Tailwind CSS, in `web/`): a **site engineer** checklist (pass or fail each
 check, photo hashed in the browser), a **project manager** view with the release button and the exact reason
 for every hold, and a **homeowner** view of what was paid, what's in escrow and why. Bench results page
-(synthetic data): `docs/index.html`.
+(synthetic data): `docs/index.html`. The release button keeps one `Idempotency-Key` per attempt, so a retry
+after a network error can't pay twice.
 
-![demo](docs/demo.png)
+| Project manager: release held | Site engineer: re-inspect with a photo |
+|---|---|
+| ![held](docs/screens/2_pm_held.png) | ![engineer](docs/screens/3_engineer.png) |
+| **Project manager: paid with retention and delay penalty** | **Homeowner: what was paid and why** |
+| ![partial](docs/screens/6_pm_partial.png) | ![owner](docs/screens/7_owner.png) |
+
+Bench results page: ![demo](docs/demo.png)
 
 ## What it does
 

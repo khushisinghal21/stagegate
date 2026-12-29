@@ -111,7 +111,7 @@ function CheckRow({ check, locked, onSaved }: { check: Check; locked: boolean; o
                   className="rounded-lg bg-emerald-600 px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50">Pass</button>
           <button disabled={busy} onClick={() => save("fail")}
                   className="rounded-lg bg-red-600 px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50">Fail</button>
-          {severe && !photo && <span className="text-xs text-amber-700">A {check.severity} pass with no photo will hold the payment.</span>}
+          {severe && !photo && check.result !== "pass" && <span className="text-xs text-amber-700">A {check.severity} pass with no photo will hold the payment.</span>}
         </div>
       )}
       <ErrorNote error={error} />
